@@ -1,0 +1,10 @@
+# Compiled binary
+/patchwork
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store

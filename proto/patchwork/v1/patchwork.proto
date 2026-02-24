@@ -1,0 +1,436 @@
+syntax = "proto3";
+
+package patchwork.v1;
+
+option go_package = "github.com/re-cinq/patchwork/gen/patchwork/v1;patchworkv1";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/struct.proto";
+
+// --- Enums ---
+
+enum OpType {
+  OP_TYPE_UNSPECIFIED = 0;
+  OP_TYPE_CREATE = 1;
+  OP_TYPE_MODIFY = 2;
+  OP_TYPE_DELETE = 3;
+  OP_TYPE_RENAME = 4;
+  OP_TYPE_COPY = 5;
+}
+
+enum ChangeStatus {
+  CHANGE_STATUS_UNSPECIFIED = 0;
+  CHANGE_STATUS_DRAFT = 1;
+  CHANGE_STATUS_READY = 2;
+  CHANGE_STATUS_TESTING = 3;
+  CHANGE_STATUS_LANDED = 4;
+  CHANGE_STATUS_ABANDONED = 5;
+}
+
+enum TestStatus {
+  TEST_STATUS_UNSPECIFIED = 0;
+  TEST_STATUS_PENDING = 1;
+  TEST_STATUS_RUNNING = 2;
+  TEST_STATUS_PASSED = 3;
+  TEST_STATUS_FAILED = 4;
+}
+
+enum ConflictPolicy {
+  CONFLICT_POLICY_UNSPECIFIED = 0;
+  CONFLICT_POLICY_WARN = 1;
+  CONFLICT_POLICY_LAST_WRITE = 2;
+  CONFLICT_POLICY_MANUAL = 3;
+}
+
+enum ViewBaseType {
+  VIEW_BASE_TYPE_UNSPECIFIED = 0;
+  VIEW_BASE_TYPE_MAIN_AT_SEQ = 1;
+  VIEW_BASE_TYPE_MAIN_AT_LATEST = 2;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_OP_APPENDED = 1;
+  EVENT_TYPE_CHANGE_LANDED = 2;
+  EVENT_TYPE_CONFLICT_DETECTED = 3;
+  EVENT_TYPE_TEST_RESULT = 4;
+  EVENT_TYPE_QUEUE_POSITION = 5;
+}
+
+// --- Core Messages ---
+
+message Operation {
+  uint64 id = 1;
+  google.protobuf.Timestamp timestamp = 2;
+  string agent_id = 3;
+  string change_id = 4;
+  uint32 version = 5;
+  OpType op_type = 6;
+  string path = 7;
+  string content_hash = 8;
+  string diff_hash = 9;
+  string old_path = 10;
+  uint64 parent_seq = 11;
+  google.protobuf.Struct metadata = 12;
+}
+
+message TestResult {
+  TestStatus status = 1;
+  string output = 2;
+  google.protobuf.Timestamp start_at = 3;
+  google.protobuf.Timestamp end_at = 4;
+}
+
+message Version {
+  uint32 number = 1;
+  repeated uint64 operations = 2;
+  uint64 base_seq = 3;
+  google.protobuf.Timestamp created_at = 4;
+  string message = 5;
+  TestResult test_result = 6;
+}
+
+message Change {
+  string id = 1;
+  string title = 2;
+  string author = 3;
+  string target = 4;
+  ChangeStatus status = 5;
+  uint32 current_version = 6;
+  repeated Version versions = 7;
+  repeated string dependencies = 8;
+  google.protobuf.Struct metadata = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}
+
+message ViewBase {
+  ViewBaseType type = 1;
+  uint64 seq = 2;
+}
+
+message Overlay {
+  string change_id = 1;
+  uint32 version = 2;
+  bool pin = 3;
+}
+
+message View {
+  string id = 1;
+  string owner = 2;
+  ViewBase base = 3;
+  repeated Overlay overlays = 4;
+  ConflictPolicy conflict_policy = 5;
+}
+
+message FileEntry {
+  string path = 1;
+  string content_hash = 2;
+  bool is_conflict = 3;
+  ConflictEvent conflict_info = 4;
+}
+
+message FileTree {
+  string view_id = 1;
+  uint64 seq = 2;
+  repeated FileEntry entries = 3;
+}
+
+message ConflictEvent {
+  string type = 1;
+  string path = 2;
+  string your_change = 3;
+  uint32 your_version = 4;
+  uint64 conflicting_op = 5;
+  string base_content = 6;
+  string your_content = 7;
+  string their_content = 8;
+  string conflict_markers = 9;
+}
+
+message QueueEntry {
+  string change_id = 1;
+  uint32 version = 2;
+  google.protobuf.Timestamp entered_at = 3;
+  TestStatus test_status = 4;
+  int32 position = 5;
+}
+
+message Event {
+  EventType type = 1;
+  google.protobuf.Timestamp timestamp = 2;
+  google.protobuf.Struct data = 3;
+}
+
+message WorkspaceStatus {
+  string id = 1;
+  string dir = 2;
+  string change_id = 3;
+  string view_id = 4;
+  string agent_id = 5;
+  uint32 version = 6;
+  int32 file_count = 7;
+  bool watching = 8;
+  bool auto_sync = 9;
+}
+
+message RebaseConflict {
+  string path = 1;
+  string change_id = 2;
+  uint64 conflicting_op_seq = 3;
+  string message = 4;
+}
+
+// --- Request/Response Messages ---
+
+// Status
+message GetStatusRequest {}
+message GetStatusResponse {
+  string root = 1;
+  uint64 head = 2;
+  int32 changes = 3;
+  int32 views = 4;
+  int32 workspaces = 5;
+  int32 queue_depth = 6;
+}
+
+// Operations
+message AppendOperationRequest {
+  Operation operation = 1;
+}
+
+message GetOperationRequest {
+  uint64 seq = 1;
+}
+
+message ListOperationsRequest {
+  string change_id = 1;
+  uint32 version = 2;
+  string path = 3;
+  uint64 since = 4;
+}
+
+message ListOperationsResponse {
+  repeated Operation operations = 1;
+}
+
+message GetHeadRequest {}
+message GetHeadResponse {
+  uint64 head = 1;
+}
+
+// Changes
+message CreateChangeRequest {
+  string id = 1;
+  string title = 2;
+  string author = 3;
+  string target = 4;
+  repeated string dependencies = 5;
+}
+
+message GetChangeRequest {
+  string id = 1;
+}
+
+message ListChangesRequest {
+  string status = 1;  // optional filter
+}
+
+message ListChangesResponse {
+  repeated Change changes = 1;
+}
+
+message UpdateChangeStatusRequest {
+  string id = 1;
+  ChangeStatus status = 2;
+}
+
+message UpdateChangeMetadataRequest {
+  string id = 1;
+  google.protobuf.Struct metadata = 2;
+}
+
+message AddVersionRequest {
+  string change_id = 1;
+  uint64 base_seq = 2;
+  string message = 3;
+  repeated uint64 operations = 4;
+}
+
+// Views
+message CreateViewRequest {
+  View view = 1;
+}
+
+message GetViewRequest {
+  string id = 1;
+}
+
+message ListViewsRequest {
+  string owner = 1;
+}
+
+message ListViewsResponse {
+  repeated View views = 1;
+}
+
+message DeleteViewRequest {
+  string id = 1;
+}
+
+message DeleteViewResponse {}
+
+message MaterializeViewRequest {
+  string id = 1;
+}
+
+message ReadFileRequest {
+  string view_id = 1;
+  string path = 2;
+}
+
+message ReadFileResponse {
+  bytes content = 1;
+}
+
+// Workspaces
+message CreateWorkspaceRequest {
+  string id = 1;
+  string change_id = 2;
+  string agent_id = 3;
+  string dir = 4;
+}
+
+message ListWorkspacesRequest {}
+
+message ListWorkspacesResponse {
+  repeated WorkspaceStatus workspaces = 1;
+}
+
+message GetWorkspaceRequest {
+  string id = 1;
+}
+
+message DestroyWorkspaceRequest {
+  string id = 1;
+}
+
+message DestroyWorkspaceResponse {}
+
+message SyncWorkspaceRequest {
+  string id = 1;
+}
+
+message ScanWorkspaceRequest {
+  string id = 1;
+}
+
+message ScanWorkspaceResponse {
+  repeated Operation operations = 1;
+}
+
+// Queue
+message SubmitRequest {
+  string change_id = 1;
+}
+
+message GetQueueStatusRequest {}
+
+message GetQueueStatusResponse {
+  repeated QueueEntry entries = 1;
+}
+
+// Blobs
+message PutBlobRequest {
+  bytes content = 1;
+}
+
+message PutBlobResponse {
+  string hash = 1;
+}
+
+message GetBlobRequest {
+  string hash = 1;
+}
+
+message GetBlobResponse {
+  bytes content = 1;
+}
+
+// Rebase
+message RebaseChangeRequest {
+  string change_id = 1;
+}
+
+message RebaseChangeResponse {
+  int32 original_count = 1;
+  int32 rebased_count = 2;
+  repeated RebaseConflict conflicts = 3;
+}
+
+message CheckConflictsRequest {
+  string change_id = 1;
+}
+
+message CheckConflictsResponse {
+  string change_id = 1;
+  repeated RebaseConflict conflicts = 2;
+  int32 count = 3;
+}
+
+// Events
+message StreamEventsRequest {
+  repeated EventType types = 1;  // optional filter; empty = all events
+}
+
+// --- Service ---
+
+service PatchworkService {
+  // Status
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+
+  // Operations
+  rpc AppendOperation(AppendOperationRequest) returns (Operation);
+  rpc GetOperation(GetOperationRequest) returns (Operation);
+  rpc ListOperations(ListOperationsRequest) returns (ListOperationsResponse);
+  rpc GetHead(GetHeadRequest) returns (GetHeadResponse);
+
+  // Changes
+  rpc CreateChange(CreateChangeRequest) returns (Change);
+  rpc GetChange(GetChangeRequest) returns (Change);
+  rpc ListChanges(ListChangesRequest) returns (ListChangesResponse);
+  rpc UpdateChangeStatus(UpdateChangeStatusRequest) returns (Change);
+  rpc UpdateChangeMetadata(UpdateChangeMetadataRequest) returns (Change);
+  rpc AddVersion(AddVersionRequest) returns (Version);
+
+  // Views
+  rpc CreateView(CreateViewRequest) returns (View);
+  rpc GetView(GetViewRequest) returns (View);
+  rpc ListViews(ListViewsRequest) returns (ListViewsResponse);
+  rpc DeleteView(DeleteViewRequest) returns (DeleteViewResponse);
+  rpc MaterializeView(MaterializeViewRequest) returns (FileTree);
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+
+  // Workspaces
+  rpc CreateWorkspace(CreateWorkspaceRequest) returns (WorkspaceStatus);
+  rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
+  rpc GetWorkspace(GetWorkspaceRequest) returns (WorkspaceStatus);
+  rpc DestroyWorkspace(DestroyWorkspaceRequest) returns (DestroyWorkspaceResponse);
+  rpc SyncWorkspace(SyncWorkspaceRequest) returns (WorkspaceStatus);
+  rpc ScanWorkspace(ScanWorkspaceRequest) returns (ScanWorkspaceResponse);
+
+  // Queue
+  rpc Submit(SubmitRequest) returns (QueueEntry);
+  rpc GetQueueStatus(GetQueueStatusRequest) returns (GetQueueStatusResponse);
+
+  // Blobs
+  rpc PutBlob(PutBlobRequest) returns (PutBlobResponse);
+  rpc GetBlob(GetBlobRequest) returns (GetBlobResponse);
+
+  // Rebase
+  rpc RebaseChange(RebaseChangeRequest) returns (RebaseChangeResponse);
+  rpc CheckConflicts(CheckConflictsRequest) returns (CheckConflictsResponse);
+
+  // Events (server streaming)
+  rpc StreamEvents(StreamEventsRequest) returns (stream Event);
+}
